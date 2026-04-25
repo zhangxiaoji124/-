@@ -77,12 +77,20 @@ setx OPENAI_MODEL "gpt-4o-mini"
 
 ---
 
-## 目录说明
+## 目录说明（已模块化）
 
-- `智能语音笔记+自动思维导图生成器.py`：主程序
-- `notes/`：笔记数据存储目录
-- `mindmaps/`：导图图片输出目录
-- `README.md`：项目说明文档
+- `app.py`：应用主入口
+- `ui/main_window.py`：界面层（现代化UI）
+- `ui/threads.py`：后台线程（录音/识别/OCR/导图）
+- `ui/styles.py`：统一样式（Vue3风格灵感）
+- `services/voice_service.py`：语音录制与语音识别
+- `services/text_service.py`：文本提取与摘要
+- `services/ocr_service.py`：图片文字提取（OCR）
+- `services/ai_service.py`：AI调用与结构化思考
+- `services/mindmap_service.py`：思维导图生成与渲染
+- `services/note_service.py`：笔记存储与导出
+- `models/note.py`：数据模型
+- `智能语音笔记+自动思维导图生成器.py`：兼容旧启动方式
 
 ---
 
