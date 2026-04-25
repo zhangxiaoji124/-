@@ -1,0 +1,10 @@
+PyQt5
+PyAudio
+SpeechRecognition
+jieba
+networkx
+matplotlib
+numpy
+pillow
+pytesseract
+openai
