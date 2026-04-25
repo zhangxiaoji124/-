@@ -43,6 +43,11 @@ try:
 except ImportError:
     OpenAI = None
 
+try:
+    import easyocr
+except Exception:
+    easyocr = None
+
 
 @dataclass
 class Note:
@@ -146,18 +151,73 @@ class SpeechRecognizer:
 
 class OCRProcessor:
     """图像文字识别器"""
+    _easyocr_reader = None
+
+    @staticmethod
+    def detect_available_engine() -> str:
+        """检测当前可用OCR引擎"""
+        if pytesseract is not None:
+            try:
+                if hasattr(pytesseract, "get_tesseract_version"):
+                    _ = pytesseract.get_tesseract_version()
+                    return "Tesseract"
+            except Exception:
+                pass
+
+        global easyocr
+        if easyocr is None:
+            try:
+                import easyocr as _easyocr
+                easyocr = _easyocr
+            except Exception:
+                easyocr = None
+        if easyocr is not None:
+            return "EasyOCR"
+        return "不可用"
 
     def recognize_image_text(self, image_path: str) -> str:
         """识别图片中的文字"""
-        if Image is None or pytesseract is None:
-            raise RuntimeError("OCR依赖未安装，请先安装 pillow 和 pytesseract")
+        if Image is None:
+            raise RuntimeError("OCR依赖未安装，请先安装 pillow")
 
         if not os.path.exists(image_path):
             raise FileNotFoundError(f"图片不存在: {image_path}")
 
-        image = Image.open(image_path)
-        text = pytesseract.image_to_string(image, lang='chi_sim+eng')
-        return text.strip()
+        # 先尝试 Tesseract（更轻量），失败则自动回退 EasyOCR
+        if pytesseract is not None:
+            try:
+                if hasattr(pytesseract, "pytesseract") and not getattr(pytesseract.pytesseract, "tesseract_cmd", ""):
+                    possible_paths = [
+                        r"C:\Program Files\Tesseract-OCR\tesseract.exe",
+                        r"C:\Program Files (x86)\Tesseract-OCR\tesseract.exe",
+                    ]
+                    for exe_path in possible_paths:
+                        if os.path.exists(exe_path):
+                            pytesseract.pytesseract.tesseract_cmd = exe_path
+                            break
+
+                image = Image.open(image_path)
+                text = pytesseract.image_to_string(image, lang='chi_sim+eng').strip()
+                if text:
+                    return text
+            except Exception:
+                pass
+
+        global easyocr
+        if easyocr is None:
+            try:
+                import easyocr as _easyocr
+                easyocr = _easyocr
+            except Exception:
+                easyocr = None
+
+        if easyocr is None:
+            raise RuntimeError("未检测到可用OCR引擎。请安装Tesseract或安装easyocr")
+
+        if OCRProcessor._easyocr_reader is None:
+            OCRProcessor._easyocr_reader = easyocr.Reader(['ch_sim', 'en'], gpu=False)
+        result = OCRProcessor._easyocr_reader.readtext(image_path, detail=0, paragraph=True)
+        return "\n".join([line.strip() for line in result if line.strip()])
 
 
 class AIReasoner:
@@ -173,8 +233,12 @@ class AIReasoner:
         api_key = os.getenv("OPENAI_API_KEY")
         if not api_key:
             return
+        base_url = os.getenv("OPENAI_BASE_URL", "").strip()
         try:
-            self.client = OpenAI(api_key=api_key)
+            if base_url:
+                self.client = OpenAI(api_key=api_key, base_url=base_url)
+            else:
+                self.client = OpenAI(api_key=api_key)
         except Exception:
             self.client = None
 
@@ -739,6 +803,7 @@ class MainWindow(QMainWindow):
         self.current_note = None
 
         self.init_ui()
+        self.refresh_ocr_engine_status()
         self.load_notes_list()
 
     def init_ui(self):
@@ -1001,6 +1066,10 @@ class MainWindow(QMainWindow):
         action_layout.addWidget(save_btn)
         layout.addLayout(action_layout)
 
+        self.ocr_engine_label = QLabel('OCR引擎状态：检测中...')
+        self.ocr_engine_label.setStyleSheet('color: #2c3e50; font-size: 12px; padding: 2px 4px;')
+        layout.addWidget(self.ocr_engine_label)
+
         # 任务进度
         progress_group = QGroupBox('任务进度')
         progress_layout = QVBoxLayout()
@@ -1019,6 +1088,20 @@ class MainWindow(QMainWindow):
         layout.addStretch()
 
         return tab
+
+    def refresh_ocr_engine_status(self):
+        """刷新OCR引擎可用状态"""
+        engine = OCRProcessor.detect_available_engine()
+        if hasattr(self, "ocr_engine_label"):
+            if engine == "不可用":
+                self.ocr_engine_label.setText("OCR引擎状态：❌ 未检测到可用OCR（请安装Tesseract或EasyOCR）")
+                self.ocr_engine_label.setStyleSheet('color: #c0392b; font-size: 12px; padding: 2px 4px;')
+            elif engine == "Tesseract":
+                self.ocr_engine_label.setText("OCR引擎状态：✅ Tesseract（优先）")
+                self.ocr_engine_label.setStyleSheet('color: #27ae60; font-size: 12px; padding: 2px 4px;')
+            else:
+                self.ocr_engine_label.setText("OCR引擎状态：✅ EasyOCR（回退）")
+                self.ocr_engine_label.setStyleSheet('color: #2980b9; font-size: 12px; padding: 2px 4px;')
 
     def create_edit_tab(self):
         """创建编辑标签页"""
